@@ -419,6 +419,31 @@ function schachtel([id, p]) {
   return box;
 }
 
+// E-Mail an Kunden über EmailJS (emailjs.com), Werte dort im Dashboard
+const EMAILJS = { service: "DEIN_SERVICE_ID", template: "DEIN_TEMPLATE_ID", key: "DEIN_PUBLIC_KEY" };
+
+async function entscheide(a, status) {
+  try { await updateDoc(doc(db, "orders", a.id), { status }); } catch (e) { return fehler(e); }
+  const k = kunden.find(k => k.uid === a.uid);
+  if (!k || EMAILJS.key === "DEIN_PUBLIC_KEY") return;
+  const was = ({ einzeln: "Einzelne Eier", "6er": "6er Packung", "10er": "10er Packung" }[a.art] || "Eier") + `, ${a.n} Eier` +
+    (a.preis ? `, ${(a.preis / 100).toFixed(2).replace(".", ",")} €` : "");
+  const ja = status === "angenommen";
+  try {
+    const res = await fetch("https://api.emailjs.com/api/v1.0/email/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ service_id: EMAILJS.service, template_id: EMAILJS.template, user_id: EMAILJS.key,
+        template_params: { to_email: k.email, to_name: k.vorname,
+          subject: ja ? "Deine Eier-Bestellung ist bestätigt" : "Zu deiner Eier-Bestellung",
+          message: `Hallo ${k.vorname},\n\n` + (ja
+            ? `deine Bestellung (${was}) für den ${de(a.datum)} ist bestätigt. Ich melde mich bei dir wegen der Übergabe.`
+            : `leider kann ich deine Bestellung (${was}) für den ${de(a.datum)} nicht annehmen.`) + "\n\nViele Grüße" } })
+    });
+    if (!res.ok) throw new Error();
+  } catch { fehler(new Error("Status gespeichert, aber die E-Mail an den Kunden ging nicht raus.")); }
+}
+
 function zeichnen() {
   const packs = Object.entries(lager.packs);
   const daheim = packs.filter(([, p]) => !p.wer), weg = packs.filter(([, p]) => p.wer);
@@ -435,17 +460,18 @@ function zeichnen() {
   const alle = [
     ...Object.entries(lager.bestellungen).map(([id, b]) => ({ ...b, name: lager.personen[b.wer]?.name || "?",
       fertig: () => aktion([], (s, l) => { delete l.bestellungen[id]; }), ablehnen: null })),
-    ...anfragen.filter(a => a.status === "offen").map(a => ({ ...a, name: name(a.uid), kunde: true,
-      fertig: () => updateDoc(doc(db, "orders", a.id), { status: "erledigt" }).catch(fehler),
-      ablehnen: () => updateDoc(doc(db, "orders", a.id), { status: "abgelehnt" }).catch(fehler) }))
+    ...anfragen.filter(a => a.status === "offen" || a.status === "angenommen").map(a => ({ ...a, name: name(a.uid), kunde: true,
+      fertigText: a.status === "offen" ? "Annehmen" : "Erledigt",
+      fertig: () => a.status === "offen" ? entscheide(a, "angenommen") : updateDoc(doc(db, "orders", a.id), { status: "erledigt" }).catch(fehler),
+      ablehnen: a.status === "offen" ? () => entscheide(a, "abgelehnt") : null }))
   ].sort((a, b) => a.datum.localeCompare(b.datum));
   let bedarf = 0;
   $("orders").replaceChildren(...alle.map(b => {
     bedarf += b.n;
     const da = summe(zuhause.filter(e => plus(e.gelegt, 21) >= b.datum).map(e => e.n));
     const zeile = el("div", "person");
-    zeile.append(el("span", "", `${b.name}${b.kunde ? " (online)" : ""}: ${b.n} Eier${{ einzeln: " einzeln", "6er": " (6er Packung)", "10er": " (10er Packung)" }[b.art] || ""}${b.preis ? ", " + (b.preis / 100).toFixed(2).replace(".", ",") + " €" : ""} bis ${de(b.datum)}` + (b.notiz ? ` · „${b.notiz}“` : "") + " · " +
-      (da >= bedarf ? "Bestand reicht" : `es fehlen ${bedarf - da}`)), knopf("Erledigt", b.fertig));
+    zeile.append(el("span", "", `${b.name}${b.kunde ? " (online)" : ""}${b.status === "angenommen" ? " ✓ angenommen" : ""}: ${b.n} Eier${{ einzeln: " einzeln", "6er": " (6er Packung)", "10er": " (10er Packung)" }[b.art] || ""}${b.preis ? ", " + (b.preis / 100).toFixed(2).replace(".", ",") + " €" : ""} bis ${de(b.datum)}` + (b.notiz ? ` · „${b.notiz}“` : "") + " · " +
+      (da >= bedarf ? "Bestand reicht" : `es fehlen ${bedarf - da}`)), knopf(b.fertigText || "Erledigt", b.fertig));
     if (b.ablehnen) zeile.append(knopf("Ablehnen", b.ablehnen));
     return zeile;
   }));
