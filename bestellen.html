@@ -118,6 +118,9 @@ const firebaseConfig = {
   measurementId: "G-8DDYKLZTRY"
 };
 
+// Access-Key von web3forms.com (darf öffentlich sein, er hängt nur an deiner E-Mail-Adresse)
+const WEB3FORMS_KEY = "DEIN_ACCESS_KEY";
+
 const auth = getAuth(initializeApp(firebaseConfig)), db = getFirestore();
 const $ = id => document.getElementById(id);
 const meldung = t => $("meldung").textContent = t;
@@ -181,7 +184,7 @@ function waehle(art) {
 }
 produkte();
 
-let stopp, anmeldung = false;
+let stopp, anmeldung = false, kundenname = "";
 
 function seite() {
   const reg = location.hash === "#registrieren";
@@ -217,12 +220,13 @@ function zeigeKunde(user, profil) {
   $("reg").hidden = true;
   $("kunde").hidden = false;
   $("name").textContent = profil.vorname;
+  kundenname = `${profil.vorname} ${profil.nachname}`;
   stopp = onSnapshot(query(collection(db, "orders"), where("uid", "==", user.uid)), snap => {
     const liste = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => b.datum.localeCompare(a.datum));
     $("liste").replaceChildren(...liste.map(b => {
       const z = el("div", "zeile"), info = el("div");
       info.append(el("div", "", `${b.art ? ART[b.art] + ": " : ""}${b.n} Eier${b.preis ? ", " + euro(b.preis) : ""} bis ${de(b.datum)}`),
-        el("div", "klein", { offen: "In Bearbeitung", erledigt: "Erledigt", abgelehnt: "Abgelehnt" }[b.status] || b.status));
+        el("div", "klein", { offen: "In Bearbeitung", angenommen: "Angenommen", erledigt: "Erledigt", abgelehnt: "Abgelehnt" }[b.status] || b.status));
       z.append(info);
       if (b.status === "offen") {
         const k = el("button", "leise", "Stornieren");
@@ -266,6 +270,27 @@ $("reg").onsubmit = async e => {
   } catch (err) { anmeldung = false; meldung(text(err)); }
 };
 
+// Hinweis-Mail an dich; ohne Key oder bei Fehlern bleibt die Bestellung trotzdem gespeichert
+async function mailAnLars(w, datum, notiz) {
+  if (WEB3FORMS_KEY === "DEIN_ACCESS_KEY") return;
+  try {
+    await fetch("https://api.web3forms.com/submit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        access_key: WEB3FORMS_KEY,
+        subject: `Neue Eier-Bestellung: ${ART[w.art]} (${euro(w.preis)})`,
+        from_name: "Eier-Bestellungen",
+        Kunde: kundenname,
+        Bestellung: `${ART[w.art]}, ${w.n} Eier`,
+        Preis: euro(w.preis),
+        "Gewünscht bis": de(datum),
+        Bemerkung: notiz || "-"
+      })
+    });
+  } catch { /* egal */ }
+}
+
 $("bestellung").datum.min = heute();
 $("bestellung").onsubmit = async e => {
   e.preventDefault();
@@ -274,6 +299,7 @@ $("bestellung").onsubmit = async e => {
     if (!wahl) return meldung("Bitte wähle zuerst ein Produkt.");
     await addDoc(collection(db, "orders"), { uid: auth.currentUser.uid, art: wahl.art, n: wahl.n, preis: wahl.preis,
       datum: f.datum.value, notiz: f.notiz.value.trim(), status: "offen" });
+    mailAnLars(wahl, f.datum.value, f.notiz.value.trim());
     f.reset();
     wahl = null; $("summe").textContent = ""; $("bestellknopf").disabled = true; produkte();
     meldung("");
