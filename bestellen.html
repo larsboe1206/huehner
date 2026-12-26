@@ -118,8 +118,9 @@ const firebaseConfig = {
   measurementId: "G-8DDYKLZTRY"
 };
 
-// Access-Key von web3forms.com (darf öffentlich sein, er hängt nur an deiner E-Mail-Adresse)
-const WEB3FORMS_KEY = "DEIN_ACCESS_KEY";
+// Hinweis-Mails an dich laufen über EmailJS
+const EMAILJS = { service: "service_btdq2yi", template: "template_z0be8ai", key: "0ydaGEOnHo1InDtZe" };
+const MEINE_MAIL = "lars12062007@gmail.com";
 
 const auth = getAuth(initializeApp(firebaseConfig)), db = getFirestore();
 const $ = id => document.getElementById(id);
@@ -270,23 +271,16 @@ $("reg").onsubmit = async e => {
   } catch (err) { anmeldung = false; meldung(text(err)); }
 };
 
-// Hinweis-Mail an dich; ohne Key oder bei Fehlern bleibt die Bestellung trotzdem gespeichert
+// Hinweis-Mail an dich; bei Fehlern bleibt die Bestellung trotzdem gespeichert
 async function mailAnLars(w, datum, notiz) {
-  if (WEB3FORMS_KEY === "DEIN_ACCESS_KEY") return;
   try {
-    await fetch("https://api.web3forms.com/submit", {
+    await fetch("https://api.emailjs.com/api/v1.0/email/send", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({
-        access_key: WEB3FORMS_KEY,
-        subject: `Neue Eier-Bestellung: ${ART[w.art]} (${euro(w.preis)})`,
-        from_name: "Eier-Bestellungen",
-        Kunde: kundenname,
-        Bestellung: `${ART[w.art]}, ${w.n} Eier`,
-        Preis: euro(w.preis),
-        "Gewünscht bis": de(datum),
-        Bemerkung: notiz || "-"
-      })
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ service_id: EMAILJS.service, template_id: EMAILJS.template, user_id: EMAILJS.key,
+        template_params: { to_email: MEINE_MAIL, to_name: "Lars",
+          subject: `Neue Eier-Bestellung: ${ART[w.art]} (${euro(w.preis)})`,
+          message: `Neue Bestellung von ${kundenname}:\n\n${ART[w.art]}, ${w.n} Eier, ${euro(w.preis)}\nGewünscht bis: ${de(datum)}\nBemerkung: ${notiz || "-"}\n\nAnnehmen oder ablehnen kannst du in deiner App unter Vorbestellungen.` } })
     });
   } catch { /* egal */ }
 }
