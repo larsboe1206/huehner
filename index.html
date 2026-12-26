@@ -420,7 +420,7 @@ function schachtel([id, p]) {
 }
 
 // E-Mail an Kunden über EmailJS (emailjs.com), Werte dort im Dashboard
-const EMAILJS = { service: "DEIN_SERVICE_ID", template: "DEIN_TEMPLATE_ID", key: "DEIN_PUBLIC_KEY" };
+const EMAILJS = { service: "service_btdq2yi", template: "template_z0be8ai", key: "0ydaGEOnHo1InDtZe" };
 
 async function entscheide(a, status) {
   try { await updateDoc(doc(db, "orders", a.id), { status }); } catch (e) { return fehler(e); }
